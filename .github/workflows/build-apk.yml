@@ -1,0 +1,58 @@
+name: Build APK from zip
+
+on:
+  push:
+    paths: ['*.zip']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unpack zip and find the Android project
+        run: |
+          ZIP=$(find . -maxdepth 1 -name '*.zip' | head -1)
+          if [ -z "$ZIP" ]; then echo "::error::В корне репозитория нет zip-файла"; exit 1; fi
+          echo "Распаковываю: $ZIP"
+          mkdir _src
+          unzip -q "$ZIP" -d _src
+          SETTINGS=$(find _src -maxdepth 4 \( -name settings.gradle.kts -o -name settings.gradle \) | head -1)
+          if [ -z "$SETTINGS" ]; then echo "::error::В zip не найден Android-проект (settings.gradle.kts)"; exit 1; fi
+          echo "PROJ=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build APK
+        run: |
+          cd "$PROJ"
+          gradle assembleRelease --no-daemon
+          APK=$(find . -path '*outputs/apk/release/*.apk' | head -1)
+          cp "$APK" "$GITHUB_WORKSPACE/Prokachka-RE.apk"
+
+      - name: Save APK as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Prokachka-RE-apk
+          path: Prokachka-RE.apk
+
+      - name: Publish APK to Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Прокачка RE (последняя сборка)
+          body: Скачайте Prokachka-RE.apk ниже и установите на Android.
+          target_commitish: ${{ github.sha }}
+          make_latest: true
+          files: Prokachka-RE.apk
